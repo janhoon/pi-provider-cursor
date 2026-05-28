@@ -121,6 +121,28 @@ function buildToolCallRepairPrompt(violation: string, rawText: string): string {
   return `Your previous response violated Pi's hidden bridge protocol. Tool-request protocol text is for Pi only and is not user-visible content.\n\nViolation: ${violation}\n\nRepair instructions:\n- If you intended to request Pi tools, re-emit the same intended tool request now as a tool-call-only turn.\n- Output only fenced \`\`\`pi-tool-call JSON blocks, or one \`\`\`pi-tool-call block containing a JSON array of call objects.\n- Do not include apologies, explanations, markdown headings, bullets, progress narration, or user-facing prose around the tool-call fence(s).\n- If you did not intend to request Pi tools, answer normally without any \`\`\`pi-tool-call fence, and do not claim to have read, written, run, checked, pushed, or changed anything unless Pi has returned a \`\`\`pi-tool-result.\n\nPrevious invalid response:\n\`\`\`text\n${excerpt(rawText, 8000)}\n\`\`\``;
 }
 
+function buildCursorToolBlockedRepairPrompt(rawText: string, permissionDenials: number): string {
+  const permissionNote = permissionDenials > 0
+    ? `Cursor requested native tool permission ${permissionDenials} time(s), and Pi rejected it because Cursor-side tools are disabled by design.`
+    : "Your previous response treated Cursor-side tool/workspace permissions as a blocker.";
+
+  return `${permissionNote}\n\nIn this bridge, Cursor-side tools, writes, edits, shell commands, and permission prompts are not the execution path. Pi owns tool execution. If the user's task requires reading, writing, editing, running commands, inspecting files, or checking repository state, use the available Pi tools from the previous prompt.\n\nRepair instructions:\n- Do not tell the user that writes, edits, commands, tools, permissions, workspace access, sandboxing, or read-only mode are blocked if a matching Pi tool is available.\n- If the intended action requires a Pi tool, re-emit the intended action now as a tool-call-only turn.\n- Output only fenced \`\`\`pi-tool-call JSON blocks, or one \`\`\`pi-tool-call block containing a JSON array of call objects.\n- Do not include apologies, explanations, markdown headings, bullets, progress narration, or user-facing prose around the tool-call fence(s).\n- If no Pi tool is needed, answer normally, but do not claim to have read, written, run, checked, pushed, or changed anything unless Pi has returned a \`\`\`pi-tool-result.\n\nPrevious response:\n\`\`\`text\n${excerpt(rawText, 8000)}\n\`\`\``;
+}
+
+function shouldRepairBlockedToolResponse(
+  rawText: string,
+  permissionDenials: number,
+  allowedTools: Set<string>,
+): boolean {
+  const toolAvailable = ["read", "bash", "edit", "write"].some((tool) => allowedTools.has(tool));
+  if (!toolAvailable) return false;
+  if (permissionDenials > 0) return true;
+
+  const blocked = /\b(permission|permissions|blocked|denied|not allowed|read-only|readonly|sandbox|can't|cannot|unable)\b/i.test(rawText);
+  const toolAction = /\b(write|writes|edit|edits|modify|create|delete|file|files|command|commands|tool|tools|read|inspect|repo|repository|workspace)\b/i.test(rawText);
+  return blocked && toolAction;
+}
+
 async function promptAndParseToolCalls(
   state: CursorSessionState,
   promptText: string,
@@ -132,6 +154,23 @@ async function promptAndParseToolCalls(
   const parsed = parsePiToolCalls(rawText, allowedTools);
 
   if (!parsed.violation || !parsed.hasDirectives) {
+    if (!parsed.hasDirectives && shouldRepairBlockedToolResponse(rawText, first.permissionDenials, allowedTools)) {
+      const repairPrompt = buildCursorToolBlockedRepairPrompt(rawText, first.permissionDenials);
+      const repair = await state.client.prompt(repairPrompt, signal);
+      const repairedRawText = repair.text.trim();
+      const repairedParsed = parsePiToolCalls(repairedRawText, allowedTools);
+      return {
+        rawText: repairedRawText,
+        parsed: repairedParsed.violation
+          ? {
+              ...repairedParsed,
+              violation: `${repairedParsed.violation}\n\nCursor first blocked-tool response excerpt:\n${excerpt(rawText)}\n\nCursor repair response excerpt:\n${excerpt(repairedRawText)}`,
+            }
+          : repairedParsed,
+        promptText: `${promptText}\n\n${repairPrompt}`,
+      };
+    }
+
     return { rawText, parsed, promptText };
   }
 

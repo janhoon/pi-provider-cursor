@@ -155,6 +155,7 @@ export function buildToolContract(context: Context): string {
     "",
     "Rules:",
     "- Do not use Cursor-side tools or request Cursor permissions. If you need external information, ask Pi to run a tool.",
+    "- Cursor-side file writes, edits, shell commands, and permission prompts are intentionally disabled and are not user-facing blockers. When a matching Pi tool is available, request that Pi tool instead of saying the operation is blocked by Cursor permissions, workspace permissions, sandboxing, or read-only mode.",
     "- If you can answer without a tool, answer normally in prose.",
     "- Never tell the user that you are about to use Pi tools, read files, run commands, inspect the repo, continue setup, or perform similar intermediate actions. Do not write progress narration like \"I'll read...\", \"Reviewing...\", \"Continuing...\", or \"Using tools...\".",
     "- If the user explicitly asks you to use Pi tools, read/list/search/run/check local files, modify files, or base an answer on tool output, you need a Pi tool. Your next response must be a tool-call-only turn; do not produce the final answer first.",

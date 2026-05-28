@@ -7,6 +7,7 @@ import { join } from "node:path";
 export interface AcpPromptResult {
   text: string;
   rawResult: unknown;
+  permissionDenials: number;
 }
 
 interface PendingRequest {
@@ -75,6 +76,7 @@ export class CursorAcpClient {
   private pending = new Map<number | string, PendingRequest>();
   private sessionId: string | undefined;
   private currentPromptText = "";
+  private currentPermissionDenials = 0;
   private isolatedCwd: string | undefined;
   private initialized = false;
   private modelAliases = new Map<string, string>();
@@ -146,6 +148,7 @@ export class CursorAcpClient {
     if (!this.sessionId) throw new Error("Cursor ACP session is not initialized.");
 
     this.currentPromptText = "";
+    this.currentPermissionDenials = 0;
 
     let abortHandler: (() => void) | undefined;
     const abortPromise = new Promise<never>((_, reject) => {
@@ -162,10 +165,11 @@ export class CursorAcpClient {
         prompt: [{ type: "text", text: promptText }],
       });
       const rawResult = await Promise.race([promptPromise, abortPromise]);
-      return { text: this.currentPromptText, rawResult };
+      return { text: this.currentPromptText, rawResult, permissionDenials: this.currentPermissionDenials };
     } finally {
       if (abortHandler) signal?.removeEventListener("abort", abortHandler);
       this.currentPromptText = "";
+      this.currentPermissionDenials = 0;
     }
   }
 
@@ -257,6 +261,10 @@ export class CursorAcpClient {
     }
 
     if (msg.method === "session/request_permission" && msg.id !== undefined) {
+      this.currentPermissionDenials += 1;
+      if (process.env.PI_CURSOR_DEBUG) {
+        process.stderr.write(`[cursor-acp] rejected Cursor permission request: ${JSON.stringify(msg.params)}\n`);
+      }
       this.respond(msg.id, { outcome: { outcome: "selected", optionId: this.rejectOptionId(msg.params) } });
       return;
     }
