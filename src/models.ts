@@ -8,6 +8,8 @@ export interface CursorModelConfig {
 
 const STATIC_MODELS: CursorModelConfig[] = [
   { id: "auto", name: "Cursor Auto" },
+  { id: "composer-2.5", name: "Composer 2.5" },
+  { id: "composer-2.5-fast", name: "Composer 2.5 Fast" },
   { id: "gpt-5.3-codex", name: "GPT-5.3 Codex" },
   { id: "gpt-5.3-codex-fast", name: "GPT-5.3 Codex Fast" },
   { id: "gpt-5.2", name: "GPT-5.2" },

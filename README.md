@@ -87,7 +87,7 @@ pi install npm:pi-provider-cursor
 ## Use in Pi
 
 1. Restart Pi or run `/reload` after installing.
-2. Select provider **`cursor-acp`** and a Cursor model (e.g. `auto`, `gpt-5.3-codex`).
+2. Select provider **`cursor-acp`** and a Cursor model (e.g. `auto`, `composer-2.5-fast`, `gpt-5.3-codex`).
 3. Start a session as usual — Pi tools run through Pi; Cursor supplies model text.
 
 List available models:
