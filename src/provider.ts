@@ -10,13 +10,18 @@ import {
   type Usage,
 } from "@earendil-works/pi-ai";
 import { CursorAcpClient } from "./acp-client.js";
-import { buildCursorPrompt } from "./prompt.js";
+import {
+  buildCursorPrompt,
+  extractSkillBlocksFromMessages,
+  type ActiveSkillBlock,
+} from "./prompt.js";
 import { parsePiToolCalls, toToolCall, type ParsePiToolCallsResult } from "./tool-directives.js";
 
 interface CursorSessionState {
   client: CursorAcpClient;
   lastSyncedMessageCount: number;
   modelId: string;
+  activeSkillBlocks: Map<string, ActiveSkillBlock>;
 }
 
 const sessions = new Map<string, CursorSessionState>();
@@ -60,6 +65,7 @@ function getState(model: Model<Api>, options?: SimpleStreamOptions): CursorSessi
     client: new CursorAcpClient({ apiKey: options?.apiKey, modelId: model.id }),
     lastSyncedMessageCount: 0,
     modelId: model.id,
+    activeSkillBlocks: new Map(),
   };
   sessions.set(key, state);
   return state;
@@ -166,9 +172,18 @@ export function streamCursorAcp(
         state.modelId = model.id;
       }
 
-      const fullSync = state.lastSyncedMessageCount === 0 || context.messages.length < state.lastSyncedMessageCount;
+      const allContextSkillBlocks = extractSkillBlocksFromMessages(context.messages);
+      for (const block of allContextSkillBlocks) state.activeSkillBlocks.set(block.key, block);
+
+      const tentativeFullSync = state.lastSyncedMessageCount === 0 || context.messages.length < state.lastSyncedMessageCount;
+      const tentativeFromMessageIndex = tentativeFullSync ? 0 : state.lastSyncedMessageCount;
+      const newSkillBlocks = extractSkillBlocksFromMessages(context.messages.slice(tentativeFromMessageIndex));
+      const fullSync = tentativeFullSync || newSkillBlocks.length > 0;
       const fromMessageIndex = fullSync ? 0 : state.lastSyncedMessageCount;
-      promptText = buildCursorPrompt(context, { fullSync, fromMessageIndex });
+      const activeSkillBlocks = fullSync && allContextSkillBlocks.length > 0
+        ? []
+        : [...state.activeSkillBlocks.values()];
+      promptText = buildCursorPrompt(context, { fullSync, fromMessageIndex, activeSkillBlocks });
 
       stream.push({ type: "start", partial: snapshotMessage(output) });
 

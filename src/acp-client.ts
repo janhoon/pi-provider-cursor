@@ -30,6 +30,18 @@ export interface CursorAcpClientOptions {
 }
 
 const AUTH_SENTINELS = new Set(["", "CURSOR_API_KEY", "not-needed", "no-key", "null"]);
+const DEFAULT_CURSOR_AGENT_COMMANDS = ["agent", "cursor-agent"];
+
+let cachedCursorAgentCommand: string | undefined;
+
+export function getCursorAgentCommandCandidates(): string[] {
+  const configured = process.env.PI_CURSOR_AGENT_COMMAND?.trim();
+  return configured ? [configured] : DEFAULT_CURSOR_AGENT_COMMANDS;
+}
+
+export function cacheCursorAgentCommand(command: string): void {
+  cachedCursorAgentCommand = command;
+}
 
 function usableApiKey(apiKey: string | undefined): string | undefined {
   if (!apiKey) return undefined;
@@ -43,9 +55,18 @@ function commandWorks(command: string): boolean {
 }
 
 export function findCursorAgentCommand(): string {
-  if (commandWorks("agent")) return "agent";
-  if (commandWorks("cursor-agent")) return "cursor-agent";
-  return "agent";
+  if (cachedCursorAgentCommand) return cachedCursorAgentCommand;
+
+  const candidates = getCursorAgentCommandCandidates();
+  for (const command of candidates) {
+    if (commandWorks(command)) {
+      cachedCursorAgentCommand = command;
+      return command;
+    }
+  }
+
+  cachedCursorAgentCommand = candidates[0] ?? "agent";
+  return cachedCursorAgentCommand;
 }
 
 export class CursorAcpClient {
@@ -112,7 +133,7 @@ export class CursorAcpClient {
     this.sessionId = String(session?.sessionId ?? "");
     if (!this.sessionId) throw new Error("Cursor ACP session/new did not return a sessionId.");
 
-    await this.setModeAsk();
+    await this.setModeAgent();
     if (this.options.modelId) {
       await this.applyModel(this.options.modelId);
     }
@@ -275,20 +296,20 @@ export class CursorAcpClient {
     return Array.isArray(authMethods) && authMethods.some((method) => method?.id === "cursor_login");
   }
 
-  private async setModeAsk(): Promise<void> {
+  private async setModeAgent(): Promise<void> {
     if (!this.sessionId) return;
     try {
       await this.request("session/set_config_option", {
         sessionId: this.sessionId,
         configId: "mode",
-        value: "ask",
+        value: "agent",
       });
       return;
     } catch {
       // Older ACP variants may expose modes separately.
     }
 
-    await this.request("session/set_mode", { sessionId: this.sessionId, modeId: "ask" }).catch(() => undefined);
+    await this.request("session/set_mode", { sessionId: this.sessionId, modeId: "agent" }).catch(() => undefined);
   }
 
   async setModel(modelId: string): Promise<void> {

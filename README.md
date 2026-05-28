@@ -4,16 +4,18 @@ Pi package that registers a **Cursor ACP** model provider. Pi drives tool execut
 
 ## How it works
 
-1. Pi loads this extension and registers provider `cursor-acp`.
-2. On each turn, Pi sends conversation context to Cursor Agent via ACP (`agent acp`).
-3. Cursor replies with prose or fenced ` ```pi-tool-call ` JSON blocks.
-4. Pi parses tool directives and executes tools itself — Cursor does not run Pi tools.
+1. Pi loads this extension and registers provider `cursor-acp` with a static model list, without invoking the Cursor CLI.
+2. On first provider use, Pi starts Cursor Agent via ACP (`agent acp`) and lazily refreshes the Cursor model list in the background.
+3. On each turn, Pi sends conversation context to Cursor Agent via ACP.
+4. Cursor replies with prose or fenced ` ```pi-tool-call ` JSON blocks.
+5. Pi parses tool directives and executes tools itself — Cursor does not run Pi tools.
+6. Explicitly invoked Pi skills and SKILL.md files read through Pi tools are replayed across incremental context syncs.
 
 ## Safety defaults
 
 - Uses `agent acp`, not private Cursor endpoints.
-- Starts Cursor in `ask` mode.
-- Rejects every Cursor ACP permission request.
+- Starts Cursor in `agent` mode.
+- Rejects every Cursor ACP permission request, so Pi remains the only tool executor.
 - Uses an isolated empty temp directory as Cursor's cwd by default.
 - Pi remains the only runtime that executes tools.
 
@@ -103,7 +105,7 @@ npm install
 pi -e . --model cursor-acp/auto
 ```
 
-If model discovery fails at extension startup, the provider falls back to a curated static model list.
+The extension registers a curated static model list immediately so Pi startup stays fast. Cursor model discovery runs lazily after first provider use; if discovery fails, the static list remains active.
 
 ## Tool-call contract
 

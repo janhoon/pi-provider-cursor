@@ -40,9 +40,9 @@ _Avoid_: raw model provider, tool-call passthrough
 A Pi extension provider that directly spawns Cursor CLI for text generation instead of running a separate OpenAI-compatible HTTP proxy.
 _Avoid_: external proxy server
 
-**Ask Mode Cursor Invocation**:
-A Cursor CLI invocation constrained to ask/read-only behavior for text generation.
-_Avoid_: agent mode, yolo mode, mutation-capable Cursor invocation
+**Agent Mode Cursor Invocation**:
+A Cursor CLI invocation configured to Cursor's `agent` mode for stronger agentic behavior, while Pi still rejects Cursor-side permission requests and owns all tool execution.
+_Avoid_: yolo mode, Cursor-side tool execution, unreviewed Cursor workspace mutation
 
 **Cursor ACP Bridge**:
 A direct integration that drives `agent acp` over JSON-RPC stdio and consumes Cursor session updates instead of parsing human-oriented CLI output.
@@ -60,9 +60,9 @@ _Avoid_: process-global Cursor session, manual reset state
 A context strategy where the bridge sends incremental prompts during normal operation, but can send a compact Pi state recap after compaction, resume, or recovery.
 _Avoid_: always-full transcript, always-incremental with no recovery
 
-**Cursor Model Discovery**:
-A provider startup strategy that discovers account-available Cursor model IDs dynamically and falls back to a curated static model list when discovery fails.
-_Avoid_: static-only model catalog
+**Lazy Cursor Model Discovery**:
+A provider strategy that registers a curated static model list during Pi startup, then discovers account-available Cursor model IDs dynamically after first provider use.
+_Avoid_: startup-time CLI discovery, static-only model catalog
 
 **Cursor Auth Resolution**:
 An authentication strategy where the provider forwards `CURSOR_API_KEY` to Cursor ACP when present, otherwise relies on Cursor CLI's existing `agent login` state.
@@ -92,6 +92,10 @@ _Avoid_: XML tool tags, bare JSON
 A fenced `pi-tool-result` JSON block containing the tool name, arguments, success state, and content returned by Pi.
 _Avoid_: ad-hoc prose result
 
+**Active Pi Skill Context**:
+Explicit `<skill ...>` blocks invoked in Pi, plus SKILL.md files read through Pi tools, that the Cursor bridge retains and replays across incremental context syncs so skill instructions remain active.
+_Avoid_: dropping invoked/read skills after the first turn, eager-loading every skill file by default
+
 **Tool-call-only Turn**:
 An assistant response that contains one or more Pi Tool-call Directives and no surrounding prose. It is bridge protocol for Pi, not user-facing narration.
 _Avoid_: mixed prose and tool directive
@@ -108,13 +112,14 @@ _Avoid_: lenient parsing
 - An **Unofficial Cursor Proxy** is acceptable when it qualifies as a **Safe Enough Proxy**; official Cursor surfaces are preferred but not mandatory as a hard rule.
 - A **CLI Agent Proxy** can be account-risk-tolerable while still failing the preferred **Pi Harness** tool-ownership goal.
 - The prototype should be a **Direct Pi Cursor Provider**, not an external local HTTP proxy.
-- The prototype should start with **Ask Mode Cursor Invocation** to reduce Cursor-side tool execution risk.
+- The prototype should use **Agent Mode Cursor Invocation** for better agentic behavior, while **Cursor Permission Rejection** keeps Pi as the only tool executor.
 - **Cursor ACP Bridge** is preferred over parsing `agent -p` output when building the direct fallback, because ACP is the documented custom-client protocol.
 - The prototype must use **Cursor Permission Rejection** for all Cursor ACP permission requests.
 - The prototype should use a **Persistent Cursor Session** per Pi conversation.
 - The persistence scope should be a **Pi-session-scoped Cursor Session**.
 - Provider calls should use **Hybrid Cursor Context Sync**.
-- Model registration should use **Cursor Model Discovery**.
+- **Active Pi Skill Context** should be replayed during incremental syncs so explicitly invoked or previously read skills are not lost.
+- Model registration should use **Lazy Cursor Model Discovery** so Pi startup does not invoke the Cursor CLI.
 - Authentication should use **Cursor Auth Resolution**.
 - Cursor ACP sessions should default to an **Isolated Cursor Workspace**.
 - The first **Cursor ACP Bridge** prototype should target **Pi Tool-call Emulation**, not text-only mode.
@@ -135,7 +140,7 @@ _Avoid_: lenient parsing
 > **Domain expert:** "No — start with a **Direct Pi Cursor Provider** so safety defaults stay inside Pi."
 >
 > **Dev:** "Which Cursor mode should generate text?"
-> **Domain expert:** "Start with **Ask Mode Cursor Invocation** so Cursor behaves as read-only as possible."
+> **Domain expert:** "Use **Agent Mode Cursor Invocation**, but keep **Cursor Permission Rejection** enabled so Cursor cannot execute its own tools."
 >
 > **Dev:** "Should we parse `agent -p` or use ACP?"
 > **Domain expert:** "Use a **Cursor ACP Bridge** first; it is the documented protocol for custom clients."
@@ -153,7 +158,7 @@ _Avoid_: lenient parsing
 > **Domain expert:** "Use **Hybrid Cursor Context Sync**: incremental during normal turns, recap for compaction/resume/recovery."
 >
 > **Dev:** "Should models be hard-coded?"
-> **Domain expert:** "Use **Cursor Model Discovery** so Cursor's changing model catalog is discovered when possible."
+> **Domain expert:** "Use **Lazy Cursor Model Discovery** so Cursor's changing model catalog is discovered when possible without slowing Pi startup."
 >
 > **Dev:** "How should Cursor authentication work?"
 > **Domain expert:** "Use **Cursor Auth Resolution**: prefer `CURSOR_API_KEY` when present, otherwise rely on `agent login`."

@@ -1,12 +1,15 @@
-import { spawnSync } from "node:child_process";
-import { findCursorAgentCommand } from "./acp-client.js";
+import { spawn } from "node:child_process";
+import {
+  cacheCursorAgentCommand,
+  getCursorAgentCommandCandidates,
+} from "./acp-client.js";
 
 export interface CursorModelConfig {
   id: string;
   name: string;
 }
 
-const STATIC_MODELS: CursorModelConfig[] = [
+export const STATIC_MODELS: CursorModelConfig[] = [
   { id: "auto", name: "Cursor Auto" },
   { id: "composer-2.5", name: "Composer 2.5" },
   { id: "composer-2.5-fast", name: "Composer 2.5 Fast" },
@@ -58,19 +61,75 @@ function parseModelLines(output: string): CursorModelConfig[] {
   return models;
 }
 
-export function discoverCursorModels(): CursorModelConfig[] {
-  const command = findCursorAgentCommand();
+export function mergeCursorModels(
+  primary: CursorModelConfig[],
+  fallback: CursorModelConfig[] = STATIC_MODELS,
+): CursorModelConfig[] {
+  const seen = new Set<string>();
+  const merged: CursorModelConfig[] = [];
+
+  for (const model of [...primary, ...fallback]) {
+    if (seen.has(model.id)) continue;
+    seen.add(model.id);
+    merged.push(model);
+  }
+
+  return merged;
+}
+
+interface AsyncCommandResult {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+  error?: Error;
+}
+
+function runCursorCommand(command: string, args: string[], timeoutMs: number): Promise<AsyncCommandResult> {
+  return new Promise((resolve) => {
+    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    let timer: NodeJS.Timeout;
+
+    const finish = (result: AsyncCommandResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+
+    timer = setTimeout(() => {
+      child.kill("SIGTERM");
+      finish({ status: null, stdout, stderr, error: new Error("Cursor model discovery timed out") });
+    }, timeoutMs);
+
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    child.once("error", (error) => finish({ status: null, stdout, stderr, error }));
+    child.once("close", (status) => finish({ status, stdout, stderr }));
+  });
+}
+
+export async function discoverCursorModelsAsync(): Promise<CursorModelConfig[]> {
   const attempts: string[][] = [["models"], ["--list-models"]];
 
-  for (const args of attempts) {
-    const result = spawnSync(command, args, {
-      encoding: "utf8",
-      timeout: 8000,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    if (result.error || result.status !== 0) continue;
-    const discovered = parseModelLines(`${result.stdout}\n${result.stderr}`);
-    if (discovered.length > 0) return discovered;
+  for (const command of getCursorAgentCommandCandidates()) {
+    for (const args of attempts) {
+      const result = await runCursorCommand(command, args, 8000);
+      if (result.error || result.status !== 0) continue;
+      const discovered = parseModelLines(`${result.stdout}\n${result.stderr}`);
+      if (discovered.length > 0) {
+        cacheCursorAgentCommand(command);
+        return discovered;
+      }
+    }
   }
 
   return STATIC_MODELS;
